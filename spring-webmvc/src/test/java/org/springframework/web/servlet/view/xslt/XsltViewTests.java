@@ -35,6 +35,7 @@ import org.dom4j.io.SAXReader;
 
 import org.junit.Test;
 
+import org.springframework.context.ApplicationContextException;
 import org.springframework.context.support.StaticApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
@@ -190,6 +191,20 @@ public class XsltViewTests {
 		assertEquals("ID incorrect.", id, idElem.getText());
 		assertEquals("Name incorrect.", name, nameElem.getText());
 		assertEquals("Price incorrect.", price, priceElem.getText());
+	}
+
+	@Test  // CVE-2026-47884
+	public void invalidStylesheetLocation() {
+		for (String location : new String[] {"file:products.xsl", "/file:products.xsl"}) {
+			try {
+				getXsltView(location);
+				fail("Expected ApplicationContextException for " + location);
+			}
+			catch (ApplicationContextException ex) {
+				assertTrue(location + ": " + ex.getMessage(),
+						ex.getMessage().startsWith("Invalid XSLT stylesheet location"));
+			}
+		}
 	}
 
 	private XsltView getXsltView(String templatePath) {
