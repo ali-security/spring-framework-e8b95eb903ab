@@ -16,6 +16,7 @@
 package org.springframework.web.servlet.resource;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -29,6 +30,8 @@ import org.junit.Test;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.mock.web.test.MockHttpServletRequest;
+import org.springframework.util.DigestUtils;
+import org.springframework.util.FileCopyUtils;
 
 import static org.hamcrest.Matchers.*;
 import static org.junit.Assert.*;
@@ -153,6 +156,128 @@ public class VersionResourceResolverTests {
 		verify(this.versionStrategy, times(1)).getResourceVersion(expected);
 		assertThat(actual, instanceOf(HttpResource.class));
 		assertEquals("\"" + version + "\"", ((HttpResource)actual).getResponseHeaders().getETag());
+	}
+
+	@Test  // CVE-2026-41843
+	public void resolveResourceWithTraversalSynthesizedByVersionRemoval() throws Exception {
+		// "-sha" occurs twice; deleting *every* occurrence turns this into "../testsecret/secret"
+		String versionFile = ".-sha.-sha/testsecret/secret";
+		String traversalPath = "../testsecret/secret";
+		ContentVersionStrategy strategy = new ContentVersionStrategy();
+
+		// The exploit itself: the version is extracted, and removing it must not synthesize "../"
+		assertEquals("sha", strategy.extractVersion(versionFile));
+		assertFalse(strategy.removeVersion(versionFile, "sha").contains("../"));
+
+		given(this.chain.resolveResource(any(), any(), any())).willReturn(null);
+
+		this.resolver.setStrategyMap(Collections.singletonMap("/**", strategy));
+		Resource actual = this.resolver.resolveResourceInternal(null, versionFile, this.locations, this.chain);
+
+		assertNull(actual);
+		// The traversal path must never reach the rest of the chain
+		verify(this.chain, never()).resolveResource(null, traversalPath, this.locations);
+	}
+
+	@Test  // CVE-2026-41842, CVE-2026-41843
+	public void resolveProtectedResourceSynthesizedByVersionRemoval() throws Exception {
+		// "META-I-{hash}NF/..." holds no "META-INF" of its own, so it clears the resource
+		// handler's checks, but removing *every* occurrence of the version turns it into
+		// "META-INF/resources/webjars/foo/2.3/foo.txt", whose content hash is the version.
+		Resource location = new ClassPathResource("org/springframework/web/servlet/resource/");
+		testResolveProtectedResourceSynthesizedByVersionRemoval(
+				location, "META-I", "NF/resources/webjars/foo/2.3/foo", ".txt");
+	}
+
+	@Test  // CVE-2026-41843
+	public void resolveProtectedResourceInDifferentCaseSynthesizedByVersionRemoval() throws Exception {
+		// Same as above, for "web-inf/secret.txt": on case-insensitive file systems
+		// this reaches the same files as "WEB-INF/secret.txt"
+		Resource location = new ClassPathResource("test/", getClass());
+		testResolveProtectedResourceSynthesizedByVersionRemoval(location, "web-i", "nf/secret", ".txt");
+	}
+
+	private void testResolveProtectedResourceSynthesizedByVersionRemoval(
+			Resource location, String before, String after, String extension) throws Exception {
+
+		String protectedPath = before + after + extension;
+		Resource protectedResource = location.createRelative(protectedPath);
+		assertTrue(protectedPath + " doesn't actually exist as a relative path", protectedResource.exists());
+		String hash = DigestUtils.md5DigestAsHex(FileCopyUtils.copyToByteArray(protectedResource.getInputStream()));
+		String requestPath = before + "-" + hash + after + "-" + hash + extension;
+
+		VersionResourceResolver versionResolver = new VersionResourceResolver();
+		versionResolver.addContentVersionStrategy("/**");
+		ResourceResolverChain chain = new DefaultResourceResolverChain(
+				Arrays.asList(versionResolver, new PathResourceResolver()));
+		List<Resource> locations = Collections.singletonList(location);
+
+		// Sanity check: the protected resource is reachable when asked for directly
+		assertNotNull(chain.resolveResource(null, protectedPath, locations));
+
+		assertNull(requestPath, chain.resolveResource(null, requestPath, locations));
+	}
+
+	@Test  // CVE-2026-41843
+	public void resolveResourceIgnoresTraversalPathAfterVersionRemoved() throws Exception {
+		testResolveResourceIgnoresPathAfterVersionRemoved("../testsecret/secret.txt");
+		testResolveResourceIgnoresPathAfterVersionRemoved("/../testsecret/secret.txt");
+		testResolveResourceIgnoresPathAfterVersionRemoved("test/../../testsecret/secret.txt");
+		testResolveResourceIgnoresPathAfterVersionRemoved("test//../../testsecret/secret.txt");
+		testResolveResourceIgnoresPathAfterVersionRemoved("..\\testsecret\\secret.txt");
+	}
+
+	@Test  // CVE-2026-41843
+	public void resolveResourceIgnoresProtectedDirectoryAfterVersionRemoved() throws Exception {
+		// both the canonical and the lower/mixed case forms must be rejected
+		testResolveResourceIgnoresPathAfterVersionRemoved("WEB-INF/web.xml");
+		testResolveResourceIgnoresPathAfterVersionRemoved("web-inf/web.xml");
+		testResolveResourceIgnoresPathAfterVersionRemoved("Web-Inf/web.xml");
+		testResolveResourceIgnoresPathAfterVersionRemoved("META-INF/MANIFEST.MF");
+		testResolveResourceIgnoresPathAfterVersionRemoved("meta-inf/MANIFEST.MF");
+		testResolveResourceIgnoresPathAfterVersionRemoved("Meta-Inf/MANIFEST.MF");
+	}
+
+	@Test  // CVE-2026-41843
+	public void resolveResourceIgnoresEncodedInvalidPathAfterVersionRemoved() throws Exception {
+		testResolveResourceIgnoresPathAfterVersionRemoved("%2e%2e/testsecret/secret.txt");
+		testResolveResourceIgnoresPathAfterVersionRemoved("%2E%2E%5Ctestsecret/secret.txt");
+		testResolveResourceIgnoresPathAfterVersionRemoved("%77eb-inf/web.xml");
+		testResolveResourceIgnoresPathAfterVersionRemoved("%6Deta-inf/MANIFEST.MF");
+		testResolveResourceIgnoresPathAfterVersionRemoved("%2F%2Ffile:/etc/passwd");
+	}
+
+	@Test  // CVE-2026-41843
+	public void resolveResourceIgnoresUrlPathAfterVersionRemoved() throws Exception {
+		testResolveResourceIgnoresPathAfterVersionRemoved("file:/etc/passwd");
+		testResolveResourceIgnoresPathAfterVersionRemoved("/file:/etc/passwd");
+		testResolveResourceIgnoresPathAfterVersionRemoved("url:/etc/passwd");
+	}
+
+	@Test  // CVE-2026-41842
+	public void resolveResourceIgnoresBlankPathAfterVersionRemoved() throws Exception {
+		testResolveResourceIgnoresPathAfterVersionRemoved("");
+		testResolveResourceIgnoresPathAfterVersionRemoved(" ");
+	}
+
+	private void testResolveResourceIgnoresPathAfterVersionRemoved(String simplePath) throws Exception {
+		String versionFile = "bar-version.css";
+		String version = "version";
+		Resource resource = new ClassPathResource("test/bar.css", getClass());
+		ResourceResolverChain chain = mock(ResourceResolverChain.class);
+		VersionStrategy versionStrategy = mock(VersionStrategy.class);
+		given(chain.resolveResource(null, versionFile, this.locations)).willReturn(null);
+		given(chain.resolveResource(null, simplePath, this.locations)).willReturn(resource);
+		given(versionStrategy.extractVersion(versionFile)).willReturn(version);
+		given(versionStrategy.removeVersion(versionFile, version)).willReturn(simplePath);
+		given(versionStrategy.getResourceVersion(resource)).willReturn(version);
+
+		this.resolver.setStrategyMap(Collections.singletonMap("/**", versionStrategy));
+		Resource actual = this.resolver.resolveResourceInternal(null, versionFile, this.locations, chain);
+
+		assertNull(simplePath, actual);
+		// The invalid path must never reach the rest of the chain
+		verify(chain, never()).resolveResource(null, simplePath, this.locations);
 	}
 
 	@Test
