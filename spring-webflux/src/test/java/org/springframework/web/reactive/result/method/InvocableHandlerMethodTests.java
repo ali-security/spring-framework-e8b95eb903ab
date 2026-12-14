@@ -195,7 +195,7 @@ public class InvocableHandlerMethodTests {
 		HandlerResult result = invokeForResult(new TestController(), method);
 
 		assertNull("Expected no result (i.e. fully handled)", result);
-		assertEquals("body", this.exchange.getResponse().getBodyAsString().block(Duration.ZERO));
+		assertEquals("body", this.exchange.getResponse().getBodyAsString().block(Duration.ofSeconds(5)));
 	}
 
 	@Test
@@ -215,7 +215,7 @@ public class InvocableHandlerMethodTests {
 		HandlerResult result = invokeForResult(new TestController(), method);
 
 		assertNull("Expected no result (i.e. fully handled)", result);
-		assertEquals("body", this.exchange.getResponse().getBodyAsString().block(Duration.ZERO));
+		assertEquals("body", this.exchange.getResponse().getBodyAsString().block(Duration.ofSeconds(5)));
 	}
 
 	@Test

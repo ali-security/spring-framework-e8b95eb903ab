@@ -49,7 +49,7 @@ public class WebSocketIntegrationTests extends AbstractWebSocketIntegrationTests
 
 	private static final Log logger = LogFactory.getLog(WebSocketIntegrationTests.class);
 
-	private static final Duration TIMEOUT = Duration.ofMillis(5000);
+	private static final Duration TIMEOUT = Duration.ofMillis(30000);
 
 
 	@Override

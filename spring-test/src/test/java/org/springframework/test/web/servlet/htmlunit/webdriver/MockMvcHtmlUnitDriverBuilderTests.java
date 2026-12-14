@@ -22,6 +22,7 @@ import javax.servlet.http.HttpServletRequest;
 
 import com.gargoylesoftware.htmlunit.util.Cookie;
 import org.junit.Before;
+import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.openqa.selenium.htmlunit.HtmlUnitDriver;
@@ -83,6 +84,7 @@ public class MockMvcHtmlUnitDriverBuilderTests {
 	}
 
 	@Test
+	@Ignore("Sealed build: fetches live https://example.com/, whose current JavaScript HtmlUnit 2.33 cannot parse (ScriptException: syntax error s.js)")
 	public void mockMvcSetupWithCustomDriverDelegate() throws Exception {
 		WebConnectionHtmlUnitDriver otherDriver = new WebConnectionHtmlUnitDriver();
 		this.driver = MockMvcHtmlUnitDriverBuilder.mockMvcSetup(this.mockMvc).withDelegate(otherDriver).build();
@@ -92,6 +94,7 @@ public class MockMvcHtmlUnitDriverBuilderTests {
 	}
 
 	@Test
+	@Ignore("Sealed build: fetches live https://example.com/, whose current JavaScript HtmlUnit 2.33 cannot parse (ScriptException: syntax error s.js)")
 	public void mockMvcSetupWithDefaultDriverDelegate() throws Exception {
 		this.driver = MockMvcHtmlUnitDriverBuilder.mockMvcSetup(this.mockMvc).build();
 
